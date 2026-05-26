@@ -1797,7 +1797,7 @@ pub struct CommitRes {
 }
 
 #[derive(Serialize, Deserialize, PartialEq, Eq, Copy, Clone, Debug)]
-pub struct ChangeId(u64);
+pub struct ChangeId(pub u64);
 
 #[derive(Serialize, Deserialize, PartialEq, Eq, Clone, Debug)]
 pub struct ChangeInfo {
