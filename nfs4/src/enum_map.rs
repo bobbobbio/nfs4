@@ -169,8 +169,8 @@ where
 
 #[derive(Debug, From)]
 pub enum EnumMapDeserializationError {
-    UnknownKeyValue(u32),
-    BadValueXdr(serde_xdr::CompatDeserializationError),
+    UnknownKeyValue(#[expect(dead_code)] u32),
+    BadValueXdr(#[expect(dead_code)] serde_xdr::CompatDeserializationError),
 }
 
 impl<K> EnumSet<K>
