@@ -1,11 +1,12 @@
 // Copyright Remi Bernotavicius
 
-use nfs4::{FileAttribute, FileAttributeId, FileHandle};
+use nfs4::{FileAttribute, FileAttributeId, FileAttributes, FileHandle};
 use nfs4_client::Client;
 use nfs4_client::NFS_PORT;
 use std::collections::BTreeSet;
 use std::net::TcpStream;
 use std::path::Path;
+use sun_rpc::{AuthSysParameters, Gid, Uid};
 
 macro_rules! test {
     ($test_name:ident) => {
@@ -26,7 +27,15 @@ impl<'machine> Fixture<'machine> {
             .find(|p| p.guest == NFS_PORT)
             .unwrap();
         let transport = TcpStream::connect(("127.0.0.1", port.host)).unwrap();
-        let client = Client::new(transport).unwrap();
+        let credentials = AuthSysParameters {
+            stamp: 0,
+            machine_name: "test-machine".into(),
+            uid: Uid(0),
+            gid: Gid(0),
+            gids: vec![Gid(0)],
+        }
+        .into();
+        let client = Client::new(transport, credentials).unwrap();
 
         Self { machine, client }
     }
@@ -70,7 +79,11 @@ impl<'machine> Fixture<'machine> {
 
         let parent = self.client.look_up(path.parent().unwrap()).unwrap();
         self.client
-            .create_file(parent.clone(), path.file_name().unwrap().to_str().unwrap())
+            .create_file(
+                parent.clone(),
+                path.file_name().unwrap().to_str().unwrap(),
+                FileAttributes::default(),
+            )
             .unwrap()
     }
 
@@ -130,7 +143,9 @@ impl<'machine> Fixture<'machine> {
 
         for i in 0..100 {
             let name = format!("a_file{i}");
-            self.client.create_file(parent.clone(), &name).unwrap();
+            self.client
+                .create_file(parent.clone(), &name, FileAttributes::default())
+                .unwrap();
             expected.insert(name);
         }
 
@@ -167,7 +182,9 @@ impl<'machine> Fixture<'machine> {
             .client
             .create_directory(parent, "foobar", Default::default())
             .unwrap();
-        self.client.create_file(new_dir, "a_file").unwrap();
+        self.client
+            .create_file(new_dir, "a_file", FileAttributes::default())
+            .unwrap();
         self.client.look_up("/files/foobar/a_file").unwrap();
     }
 }

@@ -7,6 +7,7 @@ use nfs4::{FileAttribute, FileAttributeId, FileAttributes};
 use nfs4_client::Result;
 use std::net::TcpStream;
 use std::path::PathBuf;
+use sun_rpc::{AuthSysParameters, Gid, Uid};
 
 fn file_attrs(s: &str) -> std::result::Result<FileAttributes, String> {
     let mut attrs = FileAttributes::default();
@@ -145,7 +146,7 @@ impl Cli {
         };
 
         let parent = self.client.look_up(parent_dir)?;
-        let handle = self.client.create_file(parent, name.to_str().unwrap())?;
+        let handle = self.client.create_file(parent, name.to_str().unwrap(), FileAttributes::default())?;
 
         let file = std::fs::File::open(local)?;
         let progress = ProgressBar::new(file.metadata()?.len()).with_style(
@@ -160,7 +161,15 @@ fn main() -> Result<()> {
     let opts = Options::parse();
 
     let transport = TcpStream::connect((opts.host, opts.port))?;
-    let client = nfs4_client::Client::new(transport)?;
+    let credentials = AuthSysParameters {
+        stamp: 0,
+        machine_name: "test-machine".into(),
+        uid: Uid(0),
+        gid: Gid(0),
+        gids: vec![Gid(0)],
+    }
+    .into();
+    let client = nfs4_client::Client::new(transport, credentials)?;
 
     let mut cli = Cli { client };
     match opts.command {

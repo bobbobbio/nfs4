@@ -7,6 +7,7 @@ use rand::Rng as _;
 use std::collections::VecDeque;
 use std::io;
 use std::path::{Component, Path};
+use sun_rpc::OpaqueAuth;
 use sun_rpc_client::{RpcClient, Transport};
 
 pub type Result<T> = std::result::Result<T, Error>;
@@ -129,6 +130,7 @@ macro_rules! compound_op_impl_no_ret {
 }
 
 compound_op_impl! {
+    Access
     Close
     Commit
     Create
@@ -319,13 +321,19 @@ impl<TransportT: Transport> ClientWithoutSession<TransportT> {
         Self { rpc_client }
     }
 
+    fn do_null(&mut self) -> Result<()> {
+        self.rpc_client
+            .send_request(sun_rpc_client::NULL_PROCEDURE, ())?;
+        Ok(self.rpc_client.receive_reply::<()>()?)
+    }
+
     fn do_compound<Args>(&mut self, args: Args) -> Result<Args::Response>
     where
         Args: CompoundRequest,
     {
         let (arg_array, geometry) = args.into_arg_array();
         let call_args = CompoundArgs {
-            tag: "Test Client".into(),
+            tag: "".into(),
             minor_version: 1,
             arg_array,
         };
@@ -353,10 +361,10 @@ impl<TransportT: Transport> ClientWithoutSession<TransportT> {
 }
 
 fn random_client_owner() -> ClientOwner {
-    let mut rng = rand::thread_rng();
+    let mut rng = rand::rng();
     ClientOwner {
         verifier: Verifier(0x0),
-        owner_id: rng.gen::<u64>().to_be_bytes().into(),
+        owner_id: rng.random::<u64>().to_be_bytes().into(),
     }
 }
 
@@ -372,8 +380,9 @@ pub struct Client<TransportT> {
 }
 
 impl<TransportT: Transport> Client<TransportT> {
-    pub fn new(transport: TransportT) -> Result<Self> {
-        let mut raw_client = ClientWithoutSession::new(RpcClient::new(transport, NFS));
+    pub fn new(transport: TransportT, credentials: OpaqueAuth) -> Result<Self> {
+        let mut raw_client = ClientWithoutSession::new(RpcClient::new(transport, NFS, credentials));
+        raw_client.do_null()?;
 
         let client_owner = random_client_owner();
         let eid_res = raw_client.do_compound(ExchangeIdArgs {
@@ -462,6 +471,26 @@ impl<TransportT: Transport> Client<TransportT> {
         self.raw_client.do_compound(ReturnSecond(sequence, args))
     }
 
+    pub fn null(&mut self) -> Result<()> {
+        self.raw_client.do_null()
+    }
+
+    pub fn access(&mut self, handle: FileHandle, access: u32) -> Result<AccessRes> {
+        self.do_compound(ReturnSecond(
+            PutFhArgs { object: handle },
+            AccessArgs {
+                access: Access::from_bits_truncate(access),
+            },
+        ))
+    }
+
+    pub fn commit(&mut self, handle: FileHandle, offset: u64, count: u32) -> Result<CommitRes> {
+        self.do_compound(ReturnSecond(
+            PutFhArgs { object: handle },
+            CommitArgs { offset, count },
+        ))
+    }
+
     pub fn get_attr(&mut self, handle: FileHandle) -> Result<GetAttrRes> {
         let mut supported_attrs = self.supported_attrs.clone();
 
@@ -474,6 +503,23 @@ impl<TransportT: Transport> Client<TransportT> {
                 attr_request: supported_attrs,
             },
         ))
+    }
+
+    pub fn look_up_in(
+        &mut self,
+        dir_handle: FileHandle,
+        path: impl AsRef<Path>,
+    ) -> Result<FileHandle> {
+        self.do_compound(ReturnSecond(
+            (
+                PutFhArgs { object: dir_handle },
+                LookUpArgs {
+                    object_name: path.as_ref().as_os_str().to_str().unwrap().into(),
+                },
+            ),
+            GetFh,
+        ))
+        .map(|res| res.object)
     }
 
     pub fn look_up(&mut self, path: impl AsRef<Path>) -> Result<FileHandle> {
@@ -550,7 +596,12 @@ impl<TransportT: Transport> Client<TransportT> {
         Ok(())
     }
 
-    pub fn create_file(&mut self, parent: FileHandle, name: &str) -> Result<FileHandle> {
+    pub fn create_file(
+        &mut self,
+        parent: FileHandle,
+        name: &str,
+        attrs: FileAttributes,
+    ) -> Result<FileHandle> {
         Ok(self
             .do_compound(ReturnSecond(
                 (
@@ -563,8 +614,8 @@ impl<TransportT: Transport> Client<TransportT> {
                             client_id: self.client_id,
                             opaque: self.client_owner.owner_id.clone(),
                         },
-                        open_how: OpenFlag::OpenCreate(CreateHow::Exclusive {
-                            create_verifier: Verifier(0),
+                        open_how: OpenFlag::OpenCreate(CreateHow::Guarded {
+                            create_attrs: attrs,
                         }),
                         claim: OpenClaim::Null { file: name.into() },
                     },
@@ -612,6 +663,27 @@ impl<TransportT: Transport> Client<TransportT> {
     pub fn set_attr(&mut self, handle: FileHandle, attrs: FileAttributes) -> Result<()> {
         self.do_compound(ReturnSecond(
             PutFhArgs { object: handle },
+            SetAttrArgs {
+                state_id: StateId::anonymous(),
+                object_attributes: attrs,
+            },
+        ))?;
+        Ok(())
+    }
+
+    pub fn set_attr_verified(
+        &mut self,
+        handle: FileHandle,
+        attrs: FileAttributes,
+        verif_attrs: FileAttributes,
+    ) -> Result<()> {
+        self.do_compound(ReturnSecond(
+            (
+                PutFhArgs { object: handle },
+                VerifyArgs {
+                    object_attributes: verif_attrs,
+                },
+            ),
             SetAttrArgs {
                 state_id: StateId::anonymous(),
                 object_attributes: attrs,
@@ -670,5 +742,56 @@ impl<TransportT: Transport> Client<TransportT> {
                 GetFh,
             ))?
             .object)
+    }
+
+    pub fn create_link(
+        &mut self,
+        src_path: &str,
+        parent_dir: FileHandle,
+        name: &str,
+        attrs: FileAttributes,
+    ) -> Result<FileHandle> {
+        self.do_compound(ReturnSecond(
+            (
+                PutFhArgs { object: parent_dir },
+                CreateArgs {
+                    object_type: CreateType::Link(src_path.to_string()),
+                    object_name: name.to_owned(),
+                    create_attrs: attrs,
+                },
+            ),
+            GetFh,
+        ))
+        .map(|res| res.object)
+    }
+
+    pub fn read_link(&mut self, handle: FileHandle) -> Result<ReadLinkRes> {
+        self.do_compound(ReturnSecond(PutFhArgs { object: handle }, ReadLink {}))
+    }
+
+    pub fn link(
+        &mut self,
+        src_handle: FileHandle,
+        parent_dir: FileHandle,
+        name: &str,
+    ) -> Result<LinkRes> {
+        self.do_compound(ReturnSecond(
+            (
+                PutFhArgs { object: src_handle },
+                SaveFh,
+                PutFhArgs { object: parent_dir },
+            ),
+            LinkArgs {
+                new_name: name.to_owned(),
+            },
+        ))
+    }
+
+    pub fn get_max_read_size(&self) -> u64 {
+        self.max_read
+    }
+
+    pub fn get_max_write_size(&self) -> u64 {
+        self.max_write
     }
 }
