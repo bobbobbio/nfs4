@@ -146,7 +146,7 @@ impl Cli {
         };
 
         let parent = self.client.look_up(parent_dir)?;
-        let handle = self.client.create_file(parent, name.to_str().unwrap())?;
+        let handle = self.client.create_file(parent, name.to_str().unwrap(), FileAttributes::default())?;
 
         let file = std::fs::File::open(local)?;
         let progress = ProgressBar::new(file.metadata()?.len()).with_style(
