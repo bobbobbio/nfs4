@@ -333,7 +333,7 @@ impl<TransportT: Transport> ClientWithoutSession<TransportT> {
     {
         let (arg_array, geometry) = args.into_arg_array();
         let call_args = CompoundArgs {
-            tag: "Test Client".into(),
+            tag: "".into(),
             minor_version: 1,
             arg_array,
         };
@@ -382,6 +382,7 @@ pub struct Client<TransportT> {
 impl<TransportT: Transport> Client<TransportT> {
     pub fn new(transport: TransportT, credentials: OpaqueAuth) -> Result<Self> {
         let mut raw_client = ClientWithoutSession::new(RpcClient::new(transport, NFS, credentials));
+        let _ = raw_client.do_null()?;
 
         let client_owner = random_client_owner();
         let eid_res = raw_client.do_compound(ExchangeIdArgs {
@@ -486,10 +487,7 @@ impl<TransportT: Transport> Client<TransportT> {
     pub fn commit(&mut self, handle: FileHandle, offset: u64, count: u32) -> Result<CommitRes> {
         self.do_compound(ReturnSecond(
             PutFhArgs { object: handle },
-            CommitArgs {
-                offset,
-                count,
-            },
+            CommitArgs { offset, count },
         ))
     }
 
@@ -507,15 +505,21 @@ impl<TransportT: Transport> Client<TransportT> {
         ))
     }
 
-    pub fn look_up_in(&mut self, dir_handle: FileHandle, path: impl AsRef<Path>) -> Result<FileHandle> {
+    pub fn look_up_in(
+        &mut self,
+        dir_handle: FileHandle,
+        path: impl AsRef<Path>,
+    ) -> Result<FileHandle> {
         self.do_compound(ReturnSecond(
-                (
-                    PutFhArgs { object: dir_handle },
-                    LookUpArgs { object_name: path.as_ref().as_os_str().to_str().unwrap().into() },
-                ),
-                GetFh,
-            ))
-            .map(|res| res.object)
+            (
+                PutFhArgs { object: dir_handle },
+                LookUpArgs {
+                    object_name: path.as_ref().as_os_str().to_str().unwrap().into(),
+                },
+            ),
+            GetFh,
+        ))
+        .map(|res| res.object)
     }
 
     pub fn look_up(&mut self, path: impl AsRef<Path>) -> Result<FileHandle> {
@@ -748,24 +752,21 @@ impl<TransportT: Transport> Client<TransportT> {
         attrs: FileAttributes,
     ) -> Result<FileHandle> {
         self.do_compound(ReturnSecond(
-                (
-                    PutFhArgs { object: parent_dir },
-                    CreateArgs {
-                        object_type: CreateType::Link(src_path.to_string()),
-                        object_name: name.to_owned(),
-                        create_attrs: attrs,
-                    },
-                ),
-                GetFh,
-            ))
-            .map(|res| res.object)
+            (
+                PutFhArgs { object: parent_dir },
+                CreateArgs {
+                    object_type: CreateType::Link(src_path.to_string()),
+                    object_name: name.to_owned(),
+                    create_attrs: attrs,
+                },
+            ),
+            GetFh,
+        ))
+        .map(|res| res.object)
     }
 
     pub fn read_link(&mut self, handle: FileHandle) -> Result<ReadLinkRes> {
-        self.do_compound(ReturnSecond(
-            PutFhArgs { object: handle },
-            ReadLink { },
-        ))
+        self.do_compound(ReturnSecond(PutFhArgs { object: handle }, ReadLink {}))
     }
 
     pub fn link(
@@ -780,7 +781,9 @@ impl<TransportT: Transport> Client<TransportT> {
                 SaveFh,
                 PutFhArgs { object: parent_dir },
             ),
-            LinkArgs { new_name: name.to_owned() },
+            LinkArgs {
+                new_name: name.to_owned(),
+            },
         ))
     }
 
