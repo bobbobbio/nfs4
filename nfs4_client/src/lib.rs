@@ -382,7 +382,7 @@ pub struct Client<TransportT> {
 impl<TransportT: Transport> Client<TransportT> {
     pub fn new(transport: TransportT, credentials: OpaqueAuth) -> Result<Self> {
         let mut raw_client = ClientWithoutSession::new(RpcClient::new(transport, NFS, credentials));
-        let _ = raw_client.do_null()?;
+        raw_client.do_null()?;
 
         let client_owner = random_client_owner();
         let eid_res = raw_client.do_compound(ExchangeIdArgs {
