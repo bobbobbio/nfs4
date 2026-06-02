@@ -6,6 +6,7 @@ use nfs4_client::NFS_PORT;
 use std::collections::BTreeSet;
 use std::net::TcpStream;
 use std::path::Path;
+use sun_rpc::{AuthSysParameters, Gid, Uid};
 
 macro_rules! test {
     ($test_name:ident) => {
@@ -26,7 +27,15 @@ impl<'machine> Fixture<'machine> {
             .find(|p| p.guest == NFS_PORT)
             .unwrap();
         let transport = TcpStream::connect(("127.0.0.1", port.host)).unwrap();
-        let client = Client::new(transport).unwrap();
+        let credentials = AuthSysParameters {
+            stamp: 0,
+            machine_name: "test-machine".into(),
+            uid: Uid(0),
+            gid: Gid(0),
+            gids: vec![Gid(0)],
+        }
+        .into();
+        let client = Client::new(transport, credentials).unwrap();
 
         Self { machine, client }
     }

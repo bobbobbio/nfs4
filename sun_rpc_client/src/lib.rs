@@ -3,10 +3,7 @@
 use derive_more::From;
 use serde::{de::DeserializeOwned, Serialize};
 use std::{fmt, io};
-use sun_rpc::{
-    AcceptedReplyBody, AuthSysParameters, CallBody, Gid, Message, MessageBody, OpaqueAuth,
-    ReplyBody, Uid, Xid,
-};
+use sun_rpc::{AcceptedReplyBody, CallBody, Message, MessageBody, OpaqueAuth, ReplyBody, Xid};
 
 pub type Result<T> = std::result::Result<T, Error>;
 
@@ -36,14 +33,16 @@ pub struct RpcClient<TransportT> {
     xid: Xid,
     program: u32,
     transport: TransportT,
+    credentials: OpaqueAuth,
 }
 
 impl<TransportT: Transport> RpcClient<TransportT> {
-    pub fn new(transport: TransportT, program: u32) -> Self {
+    pub fn new(transport: TransportT, program: u32, credentials: OpaqueAuth) -> Self {
         Self {
             xid: Xid(1),
             program,
             transport,
+            credentials,
         }
     }
 
@@ -55,13 +54,7 @@ impl<TransportT: Transport> RpcClient<TransportT> {
                 program: self.program,
                 version: 4,
                 procedure,
-                credential: OpaqueAuth::auth_sys(AuthSysParameters {
-                    stamp: 0,
-                    machine_name: "test-machine".into(),
-                    uid: Uid(0),
-                    gid: Gid(0),
-                    gids: vec![Gid(0)],
-                }),
+                credential: self.credentials.clone(),
                 verifier: OpaqueAuth::none(),
                 call_args,
             }),
@@ -106,6 +99,8 @@ impl<TransportT: Transport> RpcClient<TransportT> {
 
 #[test]
 fn ping() {
+    use sun_rpc::{AuthSysParameters, Gid, Uid};
+
     vm_test_fixture::fixture(&[PORT_MAPPER_PORT], |m| {
         let port = m
             .forwarded_ports()
@@ -113,7 +108,15 @@ fn ping() {
             .find(|p| p.guest == PORT_MAPPER_PORT)
             .unwrap();
         let transport = std::net::TcpStream::connect(("127.0.0.1", port.host)).unwrap();
-        let mut client = RpcClient::new(transport, PORT_MAPPER);
+        let credentials = AuthSysParameters {
+            stamp: 0,
+            machine_name: "test-machine".into(),
+            uid: Uid(0),
+            gid: Gid(0),
+            gids: vec![Gid(0)],
+        }
+        .into();
+        let mut client = RpcClient::new(transport, PORT_MAPPER, credentials);
 
         client.send_request(NULL_PROCEDURE, ()).unwrap();
 

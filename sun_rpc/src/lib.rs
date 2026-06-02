@@ -106,6 +106,12 @@ impl OpaqueAuth {
     }
 }
 
+impl From<AuthSysParameters> for OpaqueAuth {
+    fn from(a: AuthSysParameters) -> Self {
+        Self::auth_sys(a)
+    }
+}
+
 #[derive(
     SerializeWithDiscriminant,
     DeserializeWithDiscriminant,
