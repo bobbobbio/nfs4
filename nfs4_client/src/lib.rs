@@ -322,7 +322,8 @@ impl<TransportT: Transport> ClientWithoutSession<TransportT> {
     }
 
     fn do_null(&mut self) -> Result<()> {
-        self.rpc_client.send_request(sun_rpc_client::NULL_PROCEDURE, ())?;
+        self.rpc_client
+            .send_request(sun_rpc_client::NULL_PROCEDURE, ())?;
         Ok(self.rpc_client.receive_reply::<()>()?)
     }
 
@@ -570,7 +571,12 @@ impl<TransportT: Transport> Client<TransportT> {
         Ok(())
     }
 
-    pub fn create_file(&mut self, parent: FileHandle, name: &str) -> Result<FileHandle> {
+    pub fn create_file(
+        &mut self,
+        parent: FileHandle,
+        name: &str,
+        attrs: FileAttributes,
+    ) -> Result<FileHandle> {
         Ok(self
             .do_compound(ReturnSecond(
                 (
@@ -583,8 +589,8 @@ impl<TransportT: Transport> Client<TransportT> {
                             client_id: self.client_id,
                             opaque: self.client_owner.owner_id.clone(),
                         },
-                        open_how: OpenFlag::OpenCreate(CreateHow::Exclusive {
-                            create_verifier: Verifier(0),
+                        open_how: OpenFlag::OpenCreate(CreateHow::Guarded {
+                            create_attrs: attrs,
                         }),
                         claim: OpenClaim::Null { file: name.into() },
                     },
@@ -640,11 +646,18 @@ impl<TransportT: Transport> Client<TransportT> {
         Ok(())
     }
 
-    pub fn set_attr_verified(&mut self, handle: FileHandle, attrs: FileAttributes, verif_attrs: FileAttributes) -> Result<()> {
+    pub fn set_attr_verified(
+        &mut self,
+        handle: FileHandle,
+        attrs: FileAttributes,
+        verif_attrs: FileAttributes,
+    ) -> Result<()> {
         self.do_compound(ReturnSecond(
             (
                 PutFhArgs { object: handle },
-                VerifyArgs { object_attributes: verif_attrs },
+                VerifyArgs {
+                    object_attributes: verif_attrs,
+                },
             ),
             SetAttrArgs {
                 state_id: StateId::anonymous(),
